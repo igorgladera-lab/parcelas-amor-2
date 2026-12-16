@@ -158,7 +158,7 @@
   .form-card input, .form-card select, .form-card textarea {
     width: 100%;
     padding: 8px 10px;
-    font-size: 15px;
+    font-size: 16px;
     border: 1px solid var(--cinza-borda);
     border-radius: 8px;
     background: var(--branco);
@@ -278,13 +278,21 @@
     display: flex;
     flex-direction: column;
     max-height: 90vh;
+    overflow-y: auto;
   }
   .modal h3 { margin: 0 0 12px; font-size: 16px; color: var(--primaria); }
+  .modal label {
+    display: block;
+    font-size: 12px;
+    color: var(--cinza-texto);
+    margin-bottom: 4px;
+    font-weight: 500;
+  }
   .modal textarea {
     width: 100%;
     height: 120px;
     padding: 10px;
-    font-size: 14px;
+    font-size: 16px;
     border: 1px solid var(--cinza-borda);
     border-radius: 8px;
     background: var(--cinza-fundo);
@@ -297,7 +305,7 @@
     width: 100%;
     padding: 8px 10px;
     margin-bottom: 10px;
-    font-size: 14px;
+    font-size: 16px;
     border: 1px solid var(--cinza-borda);
     border-radius: 8px;
     background: var(--branco);
@@ -319,6 +327,18 @@
   .modal button.perigo { background: var(--vermelho); color: #fff; border: none; }
   .modal button.laranja { background: var(--laranja); color: #fff; border: none; }
   .modal button:last-child { margin-bottom: 0; }
+
+  .info-box {
+    background: var(--cinza-fundo);
+    border: 1px solid var(--cinza-borda);
+    border-radius: 8px;
+    padding: 10px;
+    font-size: 12px;
+    color: var(--cinza-texto);
+    margin-bottom: 12px;
+    line-height: 1.45;
+  }
+  .info-box strong { color: var(--texto); }
 
   /* Lista de Itens no Modal */
   .lista-compras {
@@ -343,13 +363,15 @@
     font-size: 12px;
     color: var(--cinza-texto);
     margin-bottom: 8px;
+    line-height: 1.4;
   }
   .compra-acoes {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
   }
   .compra-acoes button {
-    flex: 1;
+    flex: 1 1 calc(50% - 3px);
     padding: 6px;
     font-size: 12px;
     margin-bottom: 0;
@@ -461,7 +483,7 @@
     <h3 style="margin:0 0 10px; font-size:14px; color:var(--primaria);">Lançamento Manual</h3>
     <div class="form-grid">
       <div>
-        <label>Mês</label>
+        <label for="man-mes">Mês</label>
         <select id="man-mes" required>
           <option value="" disabled selected>Mês</option>
           <option value="01">Janeiro</option>
@@ -479,7 +501,7 @@
         </select>
       </div>
       <div>
-        <label>Ano</label>
+        <label for="man-ano">Ano</label>
         <select id="man-ano" required>
           <option value="" disabled selected>Ano</option>
         </select>
@@ -548,13 +570,13 @@
   <div class="modal">
     <h3>Editar Compra</h3>
     <input type="hidden" id="edit-id-hidden">
-    <label>Descrição</label>
+    <label for="edit-desc">Descrição</label>
     <input type="text" id="edit-desc" required>
-    <label>Valor Total (R$)</label>
+    <label for="edit-valor-total">Valor Total (R$)</label>
     <input type="text" id="edit-valor-total" inputmode="decimal" required>
-    <label>Nº de Parcelas</label>
+    <label for="edit-parcelas">Nº de Parcelas</label>
     <input type="number" id="edit-parcelas" min="1" required>
-    <label>Valor da Parcela (R$)</label>
+    <label for="edit-valor-parcela">Valor da Parcela (R$)</label>
     <input type="text" id="edit-valor-parcela" inputmode="decimal" required>
     <label>Início</label>
     <div class="combo-group" style="margin-bottom:10px;">
@@ -563,6 +585,21 @@
     </div>
     <button class="primario" id="btn-salvar-edit-compra">Salvar Alterações</button>
     <button id="btn-cancelar-edit-compra">Cancelar</button>
+  </div>
+</div>
+
+<!-- Modal de Abater Valor da Parcela -->
+<div class="modal-overlay" id="modal-abater">
+  <div class="modal">
+    <h3>Abater Valor da Parcela</h3>
+    <div class="info-box" id="abater-resumo"></div>
+    <input type="hidden" id="abater-id-hidden">
+    <label for="abater-valor">Valor do abatimento por parcela (R$)</label>
+    <input type="text" id="abater-valor" inputmode="decimal" placeholder="Ex.: 50,00" required>
+    <label for="abater-vezes">Número de vezes (parcelas a abater)</label>
+    <input type="number" id="abater-vezes" min="1" step="1" inputmode="numeric" placeholder="Ex.: 3" required>
+    <button class="primario" id="btn-confirmar-abater">Confirmar Abatimento</button>
+    <button id="btn-cancelar-abater">Cancelar</button>
   </div>
 </div>
 
@@ -599,7 +636,7 @@
 (function(){
   'use strict';
 
-  // ===== CHAVES ÚNICAS DESTA VERSÃO (não misturam com a outra) =====
+  // ===== CHAVES ÚNICAS DESTA VERSÃO (parcelos2) =====
   const K_COMPRAS     = 'parcelos2_compras';
   const K_MANUAIS     = 'parcelos2_manuais';
   const K_ANOTACOES   = 'parcelos2_anotacoes';
@@ -616,14 +653,16 @@
   const hojeISO = () => new Date().toISOString();
   const uid = (p) => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 
+  const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
   const getMesNome = (m) => {
     const meses = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-    return meses[parseInt(m, 10) - 1];
+    return meses[parseInt(m, 10) - 1] || '';
   };
 
   const parseValor = (s) => {
-    if (typeof s === 'number') return s;
-    s = String(s).trim().replace(/\s/g,'');
+    if (typeof s === 'number') return isFinite(s) ? round2(s) : NaN;
+    s = String(s).trim().replace(/\s/g,'').replace(/^R\$/i, '');
     if (!s) return NaN;
     if (s.includes(',') && s.includes('.')) {
       s = s.replace(/\./g,'').replace(',', '.');
@@ -631,23 +670,76 @@
       s = s.replace(',', '.');
     }
     const n = parseFloat(s);
-    return isFinite(n) ? n : NaN;
+    return isFinite(n) ? round2(n) : NaN;
   };
 
   const formatarInputValor = (val) => {
-    if (isNaN(val)) return '';
-    return val.toFixed(2).replace('.', ',');
+    if (typeof val !== 'number' || !isFinite(val)) return '';
+    return round2(val).toFixed(2).replace('.', ',');
   };
+
+  function normalizarCompra(c) {
+    const totalParcelas = parseInt(c.totalParcelas, 10) || 1;
+    const parcelasPagas = Math.max(0, Math.min(totalParcelas, parseInt(c.parcelasPagas, 10) || 0));
+    const valorParcela = round2(parseFloat(c.valorParcela) || 0);
+    const valorTotal = round2(parseFloat(c.valorTotal) || (valorParcela * totalParcelas));
+    const abatimentos = Array.isArray(c.abatimentos)
+      ? c.abatimentos.map(ab => ({
+          id: ab.id || uid('ab'),
+          aPartirDaParcela: parseInt(ab.aPartirDaParcela, 10) || (parcelasPagas + 1),
+          vezes: Math.max(1, parseInt(ab.vezes, 10) || 1),
+          valorPorParcela: round2(parseFloat(ab.valorPorParcela) || 0)
+        })).filter(ab => ab.valorPorParcela > 0)
+      : [];
+
+    return {
+      id: c.id || uid('c'),
+      descricao: String(c.descricao || '').trim(),
+      totalParcelas,
+      valorTotal,
+      valorParcela,
+      mesInicio: parseInt(c.mesInicio, 10) || 1,
+      anoInicio: parseInt(c.anoInicio, 10) || new Date().getFullYear(),
+      parcelasPagas,
+      abatimentos
+    };
+  }
+
+  // Abordagem A: calcula o valor efetivo da i-ésima parcela (1-based) aplicando abatimentos registrados
+  function obterValorParcelaEfetivo(compra, indiceParcela) {
+    let valor = round2(compra.valorParcela);
+    const abatimentos = Array.isArray(compra.abatimentos) ? compra.abatimentos : [];
+
+    for (const ab of abatimentos) {
+      const inicio = parseInt(ab.aPartirDaParcela, 10) || 1;
+      const vezes = parseInt(ab.vezes, 10) || 0;
+      const fim = inicio + vezes - 1;
+      if (indiceParcela >= inicio && indiceParcela <= fim) {
+        valor = round2(Math.max(0, valor - round2(ab.valorPorParcela)));
+      }
+    }
+    return valor;
+  }
+
+  function calcularSaldoRestante(compra) {
+    let total = 0;
+    for (let i = compra.parcelasPagas + 1; i <= compra.totalParcelas; i++) {
+      total = round2(total + obterValorParcelaEfetivo(compra, i));
+    }
+    return total;
+  }
 
   function carregar() {
     try {
-      compras = JSON.parse(localStorage.getItem(K_COMPRAS) || '[]') || [];
+      const rawCompras = JSON.parse(localStorage.getItem(K_COMPRAS) || '[]') || [];
+      compras = Array.isArray(rawCompras) ? rawCompras.map(normalizarCompra) : [];
       manuais = JSON.parse(localStorage.getItem(K_MANUAIS) || '[]') || [];
       anotacoes = JSON.parse(localStorage.getItem(K_ANOTACOES) || '{}') || {};
     } catch(e) {
       compras = []; manuais = []; anotacoes = {};
     }
   }
+
   function salvar() {
     localStorage.setItem(K_COMPRAS, JSON.stringify(compras));
     localStorage.setItem(K_MANUAIS, JSON.stringify(manuais));
@@ -660,7 +752,7 @@
     el.textContent = msg;
     el.classList.add('visivel');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('visivel'), 2400);
+    toastTimer = setTimeout(() => el.classList.remove('visivel'), 2600);
   }
 
   function popularSelects() {
@@ -698,7 +790,7 @@
     const valorTotal = parseValor($('#in-valor').value);
     const parcelas = parseInt($('#in-parcelas').value, 10);
     if (Number.isFinite(valorTotal) && valorTotal > 0 && Number.isInteger(parcelas) && parcelas > 0) {
-      $('#in-valor-parcela').value = formatarInputValor(valorTotal / parcelas);
+      $('#in-valor-parcela').value = formatarInputValor(round2(valorTotal / parcelas));
     }
   }
   $('#in-valor').addEventListener('input', calcularValorParcela);
@@ -716,8 +808,14 @@
           const chave = `${a}-${String(m).padStart(2, '0')}`;
           if (!mapa[chave]) mapa[chave] = { ano: a, mes: m, valor: 0, descricoes: [] };
           
-          mapa[chave].valor += c.valorParcela;
-          mapa[chave].descricoes.push(`${c.descricao} (${i}/${c.totalParcelas}) - Total: ${fmtBRL.format(c.valorTotal)} | Parcela: ${fmtBRL.format(c.valorParcela)}`);
+          const valorEfetivo = obterValorParcelaEfetivo(c, i);
+          mapa[chave].valor = round2(mapa[chave].valor + valorEfetivo);
+
+          const temAbatimento = round2(valorEfetivo) < round2(c.valorParcela);
+          const sufixoAbat = temAbatimento ? ` [Abatida de ${fmtBRL.format(c.valorParcela)}]` : '';
+          mapa[chave].descricoes.push(
+            `${c.descricao} (${i}/${c.totalParcelas}) - Total: ${fmtBRL.format(c.valorTotal)} | Parcela: ${fmtBRL.format(valorEfetivo)}${sufixoAbat}`
+          );
         }
         m++;
         if (m > 12) { m = 1; a++; }
@@ -727,7 +825,7 @@
     manuais.forEach(m => {
       const chave = `${m.ano}-${String(m.mes).padStart(2, '0')}`;
       if (!mapa[chave]) mapa[chave] = { ano: m.ano, mes: m.mes, valor: 0, descricoes: [] };
-      mapa[chave].valor += m.valor;
+      mapa[chave].valor = round2(mapa[chave].valor + round2(m.valor));
     });
 
     return Object.values(mapa).sort((a, b) => {
@@ -753,7 +851,7 @@
 
     agrupados.forEach(item => {
       const tr = document.createElement('tr');
-      const isAtual = (item.ano == anoAtual && item.mes == mesAtual);
+      const isAtual = (Number(item.ano) === anoAtual && String(item.mes).padStart(2, '0') === mesAtual);
       if (isAtual) tr.classList.add('mes-atual');
 
       tr.innerHTML = `
@@ -764,8 +862,8 @@
         <td class="valor">${fmtBRL.format(item.valor)}</td>
         <td>
           <div class="acoes-cell">
-            <button class="btn-acao editar" data-chave="${item.ano}-${item.mes}" data-acao="detalhes">Detalhes</button>
-            <button class="btn-acao editar" data-chave="${item.ano}-${item.mes}" data-acao="editar-manuais" title="Gerenciar manuais">✏️</button>
+            <button class="btn-acao editar" data-chave="${item.ano}-${String(item.mes).padStart(2, '0')}" data-acao="detalhes">Detalhes</button>
+            <button class="btn-acao editar" data-chave="${item.ano}-${String(item.mes).padStart(2, '0')}" data-acao="editar-manuais" title="Gerenciar manuais">✏️</button>
           </div>
         </td>
       `;
@@ -794,7 +892,7 @@
     const mes = parseInt($('#in-mes').value, 10);
     const ano = parseInt($('#in-ano').value, 10);
 
-    if (!desc || !Number.isInteger(total) || !Number.isFinite(valorTotal) || !Number.isFinite(valorParcela) || !mes || !ano) {
+    if (!desc || !Number.isInteger(total) || total < 1 || !Number.isFinite(valorTotal) || valorTotal <= 0 || !Number.isFinite(valorParcela) || valorParcela <= 0 || !mes || !ano) {
       toast('Preencha todos os campos corretamente'); return;
     }
 
@@ -807,11 +905,12 @@
         compra.valorParcela = valorParcela;
         compra.mesInicio = mes;
         compra.anoInicio = ano;
+        if (compra.parcelasPagas > total) compra.parcelasPagas = total;
         toast('Compra atualizada com sucesso');
       }
       cancelarEdicaoForm();
     } else {
-      compras.push({
+      compras.push(normalizarCompra({
         id: uid('c'),
         descricao: desc,
         totalParcelas: total,
@@ -819,8 +918,9 @@
         valorParcela: valorParcela,
         mesInicio: mes,
         anoInicio: ano,
-        parcelasPagas: 0
-      });
+        parcelasPagas: 0,
+        abatimentos: []
+      }));
       toast('Parcelas lançadas com sucesso!');
       $('#in-desc').value = '';
       $('#in-valor').value = '';
@@ -883,15 +983,20 @@
       const textoManual = anotacoes[chave] || '';
 
       const agrupados = obterMesesAgrupados();
-      const mesDados = agrupados.find(x => x.ano == ano && x.mes == mes);
+      const mesDados = agrupados.find(x => Number(x.ano) === Number(ano) && Number(x.mes) === Number(mes));
       const descricoesAuto = mesDados ? mesDados.descricoes : [];
 
       let textoFinal = '';
       if (descricoesAuto.length > 0) {
-        textoFinal += "--- Compras Parceladas ---\n" + descricoesAuto.join('\n') + "\n\n";
+        textoFinal += "--- Compras Parceladas ---
+" + descricoesAuto.join('
+') + "
+
+";
       }
       if (textoManual) {
-        textoFinal += "--- Anotações Extras ---\n" + textoManual;
+        textoFinal += "--- Anotações Extras ---
+" + textoManual;
       }
 
       $('#detalhes-titulo').textContent = `Detalhes: ${getMesNome(mes)} / ${ano}`;
@@ -910,7 +1015,7 @@
     const lista = $('#lista-manuais');
     lista.innerHTML = '';
     
-    const filtrados = manuais.filter(m => m.ano == ano && m.mes == mes);
+    const filtrados = manuais.filter(m => Number(m.ano) === Number(ano) && Number(m.mes) === Number(mes));
 
     if (filtrados.length === 0) {
       lista.innerHTML = '<p style="text-align:center;color:var(--cinza-texto);">Nenhum lançamento manual neste mês.</p>';
@@ -987,6 +1092,8 @@
       texto = texto.split('--- Anotações Extras ---')[1].trim();
     } else if (texto.includes('--- Compras Parceladas ---')) {
       texto = '';
+    } else {
+      texto = texto.trim();
     }
 
     anotacoes[mesAnoAtualEditando] = texto;
@@ -1000,6 +1107,7 @@
   // ===== Gestão de Compras =====
   const modalCompras = $('#modal-compras');
   const modalEditCompra = $('#modal-edit-compra');
+  const modalAbater = $('#modal-abater');
   const modalQuitar = $('#modal-quitar');
 
   $('#btn-abrir-compras').addEventListener('click', () => {
@@ -1020,6 +1128,12 @@
       const div = document.createElement('div');
       div.className = 'compra-item';
       const restantes = c.totalParcelas - c.parcelasPagas;
+      const proxParcelaIdx = c.parcelasPagas + 1;
+      const proxValor = restantes > 0 ? obterValorParcelaEfetivo(c, proxParcelaIdx) : 0;
+      const saldoRestante = calcularSaldoRestante(c);
+      const totalAbatimentos = Array.isArray(c.abatimentos)
+        ? c.abatimentos.reduce((acc, ab) => round2(acc + round2(ab.valorPorParcela) * parseInt(ab.vezes, 10)), 0)
+        : 0;
       
       div.innerHTML = `
         <div class="compra-item-header">
@@ -1027,11 +1141,14 @@
           <span>${fmtBRL.format(c.valorTotal)}</span>
         </div>
         <div class="compra-item-info">
-          Início: ${getMesNome(c.mesInicio)}/${c.anoInicio} • Parcela: ${fmtBRL.format(c.valorParcela)}<br>
-          Progresso: ${c.parcelasPagas}/${c.totalParcelas} (Restam ${restantes})
+          Início: ${getMesNome(c.mesInicio)}/${c.anoInicio} • Parcela base: ${fmtBRL.format(c.valorParcela)}<br>
+          Progresso: ${c.parcelasPagas}/${c.totalParcelas} (Restam ${restantes}) • Saldo restante: ${fmtBRL.format(saldoRestante)}
+          ${restantes > 0 ? `<br>Próxima parcela (#${proxParcelaIdx}): <strong>${fmtBRL.format(proxValor)}</strong>` : ''}
+          ${totalAbatimentos > 0 ? `<br>Abatimentos aplicados: ${fmtBRL.format(totalAbatimentos)}` : ''}
         </div>
         <div class="compra-acoes">
           <button class="btn-acao editar" data-id="${c.id}" data-acao="editar">✏️ Editar</button>
+          <button class="btn-acao editar" data-id="${c.id}" data-acao="abater">📉 Abater</button>
           <button class="btn-acao" data-id="${c.id}" data-acao="quitar" style="color:var(--laranja); border-color:var(--laranja);">🤝 Quitar</button>
           <button class="btn-acao" data-id="${c.id}" data-acao="excluir" style="color:var(--vermelho); border-color:var(--vermelho);">🗑️ Excluir</button>
         </div>
@@ -1071,6 +1188,30 @@
       $('#edit-mes').value = String(compra.mesInicio).padStart(2, '0');
       $('#edit-ano').value = compra.anoInicio;
     }
+    else if (acao === 'abater') {
+      const restantes = compra.totalParcelas - compra.parcelasPagas;
+      if (restantes <= 0) {
+        toast('Esta compra não possui parcelas restantes para abater.');
+        return;
+      }
+
+      const proxIdx = compra.parcelasPagas + 1;
+      const proxValor = obterValorParcelaEfetivo(compra, proxIdx);
+
+      modalCompras.classList.remove('aberto');
+      modalAbater.classList.add('aberto');
+
+      $('#abater-id-hidden').value = compra.id;
+      $('#abater-valor').value = '';
+      $('#abater-vezes').value = restantes === 1 ? '1' : '';
+      $('#abater-vezes').max = String(restantes);
+      $('#abater-resumo').innerHTML = `
+        <strong>${compra.descricao}</strong><br>
+        Parcelas restantes: <strong>${restantes}</strong> (próxima: #${proxIdx} de ${compra.totalParcelas})<br>
+        Valor atual da parcela: <strong>${fmtBRL.format(proxValor)}</strong>
+      `;
+      setTimeout(() => $('#abater-valor').focus(), 50);
+    }
     else if (acao === 'quitar') {
       modalCompras.classList.remove('aberto');
       modalQuitar.classList.add('aberto');
@@ -1092,12 +1233,25 @@
     const compra = compras.find(c => c.id === id);
     if (!compra) return;
 
-    compra.descricao = $('#edit-desc').value.trim();
-    compra.valorTotal = parseValor($('#edit-valor-total').value);
-    compra.totalParcelas = parseInt($('#edit-parcelas').value, 10);
-    compra.valorParcela = parseValor($('#edit-valor-parcela').value);
-    compra.mesInicio = parseInt($('#edit-mes').value, 10);
-    compra.anoInicio = parseInt($('#edit-ano').value, 10);
+    const desc = $('#edit-desc').value.trim();
+    const valorTotal = parseValor($('#edit-valor-total').value);
+    const totalParcelas = parseInt($('#edit-parcelas').value, 10);
+    const valorParcela = parseValor($('#edit-valor-parcela').value);
+    const mesInicio = parseInt($('#edit-mes').value, 10);
+    const anoInicio = parseInt($('#edit-ano').value, 10);
+
+    if (!desc || !Number.isFinite(valorTotal) || valorTotal <= 0 || !Number.isInteger(totalParcelas) || totalParcelas < 1 || !Number.isFinite(valorParcela) || valorParcela <= 0 || !mesInicio || !anoInicio) {
+      toast('Preencha todos os campos da compra corretamente');
+      return;
+    }
+
+    compra.descricao = desc;
+    compra.valorTotal = valorTotal;
+    compra.totalParcelas = totalParcelas;
+    compra.valorParcela = valorParcela;
+    compra.mesInicio = mesInicio;
+    compra.anoInicio = anoInicio;
+    if (compra.parcelasPagas > totalParcelas) compra.parcelasPagas = totalParcelas;
 
     salvar();
     modalEditCompra.classList.remove('aberto');
@@ -1105,6 +1259,70 @@
     toast('Compra editada com sucesso');
   });
   $('#btn-cancelar-edit-compra').addEventListener('click', () => modalEditCompra.classList.remove('aberto'));
+
+  // ===== Confirmar Abatimento (Abordagem A) =====
+  $('#btn-confirmar-abater').addEventListener('click', () => {
+    const id = $('#abater-id-hidden').value;
+    const compra = compras.find(c => c.id === id);
+    if (!compra) return;
+
+    const restantes = compra.totalParcelas - compra.parcelasPagas;
+    if (restantes <= 0) {
+      toast('Esta compra já está totalmente quitada.');
+      return;
+    }
+
+    const valorAbatimento = parseValor($('#abater-valor').value);
+    const vezes = parseInt($('#abater-vezes').value, 10);
+
+    if (!Number.isFinite(valorAbatimento) || valorAbatimento <= 0) {
+      toast('Informe um valor de abatimento maior que zero.');
+      return;
+    }
+
+    if (!Number.isInteger(vezes) || vezes < 1) {
+      toast('Informe o número de vezes (mínimo 1).');
+      return;
+    }
+
+    if (vezes > restantes) {
+      toast(`O número de vezes não pode exceder as ${restantes} parcelas restantes.`);
+      return;
+    }
+
+    // Verifica se o valor da parcela (nas parcelas que serão abatidas) é maior que o abatimento
+    const inicioParcela = compra.parcelasPagas + 1;
+    let menorParcelaNoIntervalo = Infinity;
+    for (let idx = inicioParcela; idx < inicioParcela + vezes; idx++) {
+      const vAtual = obterValorParcelaEfetivo(compra, idx);
+      if (vAtual < menorParcelaNoIntervalo) menorParcelaNoIntervalo = vAtual;
+    }
+
+    if (!(menorParcelaNoIntervalo > valorAbatimento)) {
+      toast(`O valor da parcela (${fmtBRL.format(menorParcelaNoIntervalo)}) deve ser maior que o abatimento (${fmtBRL.format(valorAbatimento)}).`);
+      return;
+    }
+
+    if (!Array.isArray(compra.abatimentos)) {
+      compra.abatimentos = [];
+    }
+
+    compra.abatimentos.push({
+      id: uid('ab'),
+      aPartirDaParcela: inicioParcela,
+      vezes,
+      valorPorParcela: valorAbatimento
+    });
+
+    const totalAbatido = round2(valorAbatimento * vezes);
+    compra.valorTotal = round2(Math.max(0, compra.valorTotal - totalAbatido));
+
+    salvar();
+    modalAbater.classList.remove('aberto');
+    renderTabela();
+    toast(`Abatimento de ${fmtBRL.format(valorAbatimento)} em ${vezes}x aplicado!`);
+  });
+  $('#btn-cancelar-abater').addEventListener('click', () => modalAbater.classList.remove('aberto'));
 
   $('#btn-confirmar-quitar').addEventListener('click', () => {
     const id = $('#quitar-id-hidden').value;
@@ -1121,7 +1339,7 @@
       toast('Esta compra já está totalmente paga.'); return;
     }
 
-    const valorRestante = restantes * compra.valorParcela;
+    const valorRestante = calcularSaldoRestante(compra);
     
     manuais.push({
       id: uid('m'),
@@ -1135,7 +1353,7 @@
     salvar();
     modalQuitar.classList.remove('aberto');
     renderTabela();
-    toast(`Compra quitada! R$ ${valorRestante.toFixed(2)} lançado em ${getMesNome(mesQ)}/${anoQ}`);
+    toast(`Compra quitada! ${fmtBRL.format(valorRestante)} lançado em ${getMesNome(mesQ)}/${anoQ}`);
   });
   $('#btn-cancelar-quitar').addEventListener('click', () => modalQuitar.classList.remove('aberto'));
 
@@ -1159,7 +1377,7 @@
   $('#btn-fechar-config').addEventListener('click', () => modalConfig.classList.remove('aberto'));
   
   $('#btn-exportar').addEventListener('click', () => {
-    const backup = { versao: 3, exportadoEm: hojeISO(), compras, manuais, anotacoes };
+    const backup = { versao: 4, exportadoEm: hojeISO(), compras, manuais, anotacoes };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1188,7 +1406,7 @@
         }
         if (!confirm('Deseja substituir todos os dados atuais por este backup?')) return;
 
-        compras = data.compras;
+        compras = data.compras.map(normalizarCompra);
         manuais = data.manuais;
         anotacoes = data.anotacoes || {};
         salvar();
