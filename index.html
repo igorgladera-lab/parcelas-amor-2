@@ -300,6 +300,7 @@
     overflow-y: auto;
   }
   .modal h3 { margin: 0 0 12px; font-size: 16px; color: var(--primaria); }
+  .modal h4 { margin: 14px 0 8px; font-size: 13px; color: var(--primaria); }
   .modal label {
     display: block;
     font-size: 12px;
@@ -358,6 +359,41 @@
     line-height: 1.45;
   }
   .info-box strong { color: var(--texto); }
+
+  .abat-lista {
+    border-top: 1px dashed var(--cinza-borda);
+    margin-top: 10px;
+    padding-top: 6px;
+  }
+  .abat-item {
+    border: 1px solid var(--cinza-borda);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .abat-item-top {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 600;
+    margin-bottom: 3px;
+    color: var(--texto);
+  }
+  .abat-item-meta {
+    color: var(--cinza-texto);
+    margin-bottom: 6px;
+    line-height: 1.35;
+  }
+  .abat-item-acoes {
+    display: flex;
+    gap: 6px;
+  }
+  .abat-item-acoes button {
+    flex: 1;
+    padding: 5px 8px;
+    font-size: 11px;
+    margin-bottom: 0;
+  }
 
   /* Lista de Itens no Modal */
   .lista-compras {
@@ -611,16 +647,27 @@
 <!-- Modal de Abater Valor da Parcela -->
 <div class="modal-overlay" id="modal-abater">
   <div class="modal">
-    <h3>Abater Valor da Parcela</h3>
+    <h3 id="abater-titulo">Abater Valor da Parcela</h3>
+    <input type="hidden" id="abater-edit-id">
     <label for="abater-compra-select">Compra Parcelada</label>
     <select id="abater-compra-select"></select>
     <div class="info-box" id="abater-resumo"></div>
+    <label for="abater-desc">Descrição do abatimento</label>
+    <input type="text" id="abater-desc" maxlength="60" placeholder="Ex.: Crédito / Desconto / Antecipação">
+    <label for="abater-inicio-parcela">Primeira parcela do abatimento</label>
+    <select id="abater-inicio-parcela"></select>
     <label for="abater-valor">Valor do abatimento (R$)</label>
     <input type="text" id="abater-valor" inputmode="decimal" placeholder="Ex.: 50,00" required>
     <label for="abater-vezes">Número de vezes</label>
     <input type="number" id="abater-vezes" min="1" step="1" inputmode="numeric" placeholder="Ex.: 3" required>
     <button class="primario" id="btn-confirmar-abater">Confirmar Abatimento</button>
-    <button id="btn-cancelar-abater">Cancelar</button>
+    <button type="button" id="btn-cancelar-edicao-abater" style="display:none;">Cancelar Edição do Abatimento</button>
+    <button id="btn-cancelar-abater">Fechar</button>
+
+    <div class="abat-lista">
+      <h4>Abatimentos da Compra</h4>
+      <div id="lista-abatimentos"></div>
+    </div>
   </div>
 </div>
 
@@ -681,6 +728,17 @@
     return meses[parseInt(m, 10) - 1];
   };
 
+  const getMesAnoDaParcela = (compra, indiceParcela) => {
+    let m = parseInt(compra.mesInicio, 10);
+    let a = parseInt(compra.anoInicio, 10);
+    const passos = Math.max(0, (parseInt(indiceParcela, 10) || 1) - 1);
+    for (let s = 0; s < passos; s++) {
+      m++;
+      if (m > 12) { m = 1; a++; }
+    }
+    return `${getMesNome(m).slice(0, 3)}/${a}`;
+  };
+
   const parseValor = (s) => {
     if (typeof s === 'number') return s;
     s = String(s).trim().replace(/\s/g,'');
@@ -700,10 +758,11 @@
   };
 
   // Abordagem A: calcula valor efetivo da parcela i (1-based) aplicando abatimentos
-  function obterValorParcelaEfetivo(compra, indiceParcela) {
+  function obterValorParcelaEfetivo(compra, indiceParcela, ignorarAbatimentoId = null) {
     let valor = round2(compra.valorParcela);
     const abatimentos = Array.isArray(compra.abatimentos) ? compra.abatimentos : [];
     for (const ab of abatimentos) {
+      if (ignorarAbatimentoId && ab.id === ignorarAbatimentoId) continue;
       const inicio = parseInt(ab.aPartirDaParcela, 10) || 1;
       const vezes = parseInt(ab.vezes, 10) || 0;
       const fim = inicio + vezes - 1;
@@ -718,6 +777,26 @@
     let total = 0;
     for (let i = compra.parcelasPagas + 1; i <= compra.totalParcelas; i++) {
       total = round2(total + obterValorParcelaEfetivo(compra, i));
+    }
+    return total;
+  }
+
+  function calcularTotalAbatimentos(compra) {
+    const abatimentos = Array.isArray(compra.abatimentos) ? compra.abatimentos : [];
+    let total = 0;
+    for (const ab of abatimentos) {
+      const inicio = parseInt(ab.aPartirDaParcela, 10) || 1;
+      const vezes = parseInt(ab.vezes, 10) || 0;
+      const vAb = round2(ab.valorPorParcela) || 0;
+      for (let idx = inicio; idx < inicio + vezes; idx++) {
+        if (idx > compra.parcelasPagas && idx <= compra.totalParcelas) {
+          const antes = obterValorParcelaEfetivo(compra, idx, ab.id);
+          const depois = obterValorParcelaEfetivo(compra, idx);
+          total = round2(total + Math.max(0, round2(antes - depois)));
+        } else if (idx <= compra.totalParcelas) {
+          total = round2(total + Math.min(vAb, round2(compra.valorParcela)));
+        }
+      }
     }
     return total;
   }
@@ -1096,6 +1175,95 @@
   });
   $('#btn-fechar-compras').addEventListener('click', () => modalCompras.classList.remove('aberto'));
 
+  function resetarFormAbatimento(manterParcelaSelecionada = false) {
+    $('#abater-edit-id').value = '';
+    $('#abater-titulo').textContent = 'Abater Valor da Parcela';
+    $('#abater-desc').value = '';
+    $('#abater-valor').value = '';
+    $('#abater-vezes').value = '';
+    $('#btn-confirmar-abater').textContent = 'Confirmar Abatimento';
+    $('#btn-cancelar-edicao-abater').style.display = 'none';
+    if (!manterParcelaSelecionada) {
+      atualizarSelectParcelasAbater(null);
+    }
+  }
+
+  function atualizarSelectParcelasAbater(valorAlvo = null) {
+    const selParcela = $('#abater-inicio-parcela');
+    const compra = compras.find(c => c.id === $('#abater-compra-select').value);
+    const editId = $('#abater-edit-id').value || null;
+
+    if (!compra) {
+      selParcela.innerHTML = '';
+      return;
+    }
+
+    const proxIdx = compra.parcelasPagas + 1;
+    if (proxIdx > compra.totalParcelas) {
+      selParcela.innerHTML = '';
+      return;
+    }
+
+    const opcoes = [];
+    for (let idx = proxIdx; idx <= compra.totalParcelas; idx++) {
+      const labelProx = idx === proxIdx ? ' (Próxima)' : '';
+      const valAtual = obterValorParcelaEfetivo(compra, idx, editId);
+      const refData = getMesAnoDaParcela(compra, idx);
+      opcoes.push(`<option value="${idx}">Parcela #${idx}/${compra.totalParcelas} — ${refData} (${fmtBRL.format(valAtual)})${labelProx}</option>`);
+    }
+
+    selParcela.innerHTML = opcoes.join('');
+    if (valorAlvo !== null && selParcela.querySelector(`option[value="${valorAlvo}"]`)) {
+      selParcela.value = String(valorAlvo);
+    } else {
+      selParcela.value = String(proxIdx);
+    }
+  }
+
+  function renderListaAbatimentosDaCompra() {
+    const container = $('#lista-abatimentos');
+    const compra = compras.find(c => c.id === $('#abater-compra-select').value);
+
+    if (!compra) {
+      container.innerHTML = '<p style="font-size:12px;color:var(--cinza-texto);margin:0;">Nenhuma compra selecionada.</p>';
+      return;
+    }
+
+    const lista = Array.isArray(compra.abatimentos) ? compra.abatimentos : [];
+    if (lista.length === 0) {
+      container.innerHTML = '<p style="font-size:12px;color:var(--cinza-texto);margin:0;">Nenhum abatimento lançado nesta compra.</p>';
+      return;
+    }
+
+    container.innerHTML = lista.map(ab => {
+      const inicio = parseInt(ab.aPartirDaParcela, 10) || 1;
+      const vezes = parseInt(ab.vezes, 10) || 1;
+      const fim = Math.min(compra.totalParcelas, inicio + vezes - 1);
+      const descTxt = ab.descricao ? ab.descricao : 'Abatimento de parcela';
+      const faixaTxt = vezes > 1 ? `Parcelas #${inicio} a #${fim} (${vezes}x)` : `Parcela #${inicio} (1x)`;
+
+      return `
+        <div class="abat-item">
+          <div class="abat-item-top">
+            <span></span>
+            <span>-${fmtBRL.format(ab.valorPorParcela)}/parcela</span>
+          </div>
+          <div class="abat-item-meta">${faixaTxt}</div>
+          <div class="abat-item-acoes">
+            <button type="button" class="btn-acao editar" data-ab-id="${ab.id}" data-acao="editar-abat">✏️ Alterar</button>
+            <button type="button" class="btn-acao excluir" data-ab-id="${ab.id}" data-acao="excluir-abat">🗑️ Excluir</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const itens = container.querySelectorAll('.abat-item');
+    lista.forEach((ab, i) => {
+      const spanTitle = itens[i] && itens[i].querySelector('.abat-item-top span');
+      if (spanTitle) spanTitle.textContent = ab.descricao ? ab.descricao : 'Abatimento de parcela';
+    });
+  }
+
   function atualizarResumoAbater() {
     const sel = $('#abater-compra-select');
     const resumo = $('#abater-resumo');
@@ -1104,6 +1272,7 @@
     if (!compra) {
       resumo.textContent = 'Nenhuma compra com parcelas restantes.';
       $('#abater-vezes').max = '1';
+      renderListaAbatimentosDaCompra();
       return;
     }
 
@@ -1118,8 +1287,9 @@
 
     resumo.innerHTML = `
       Parcelas restantes: <strong>${restantes}</strong> (próxima: #${proxIdx}/${compra.totalParcelas})<br>
-      Valor atual da parcela: <strong>${fmtBRL.format(proxValor)}</strong>
+      Valor atual da próxima parcela: <strong>${fmtBRL.format(proxValor)}</strong>
     `;
+    renderListaAbatimentosDaCompra();
   }
 
   $('#btn-abrir-abater-main').addEventListener('click', () => {
@@ -1136,14 +1306,63 @@
       return `<option value="${c.id}">${c.descricao} — restam ${rest}x (${fmtBRL.format(proxVal)})</option>`;
     }).join('');
 
-    $('#abater-valor').value = '';
-    $('#abater-vezes').value = '';
+    resetarFormAbatimento(false);
     atualizarResumoAbater();
     modalAbater.classList.add('aberto');
     setTimeout(() => $('#abater-valor').focus(), 50);
   });
 
-  $('#abater-compra-select').addEventListener('change', atualizarResumoAbater);
+  $('#abater-compra-select').addEventListener('change', () => {
+    resetarFormAbatimento(false);
+    atualizarResumoAbater();
+  });
+
+  $('#lista-abatimentos').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button');
+    if (!btn) return;
+
+    const abId = btn.dataset.abId;
+    const acao = btn.dataset.acao;
+    const compra = compras.find(c => c.id === $('#abater-compra-select').value);
+    if (!compra || !Array.isArray(compra.abatimentos)) return;
+
+    const abat = compra.abatimentos.find(a => a.id === abId);
+    if (!abat) return;
+
+    if (acao === 'excluir-abat') {
+      if (!confirm('Excluir este abatimento? As parcelas voltarão ao valor anterior.')) return;
+      compra.abatimentos = compra.abatimentos.filter(a => a.id !== abId);
+      const totalRestanteAbat = calcularTotalAbatimentos(compra);
+      const baseTotal = round2(compra.valorParcela * compra.totalParcelas);
+      compra.valorTotal = round2(Math.max(0, baseTotal - totalRestanteAbat));
+
+      if ($('#abater-edit-id').value === abId) {
+        resetarFormAbatimento(false);
+      } else {
+        atualizarSelectParcelasAbater(parseInt($('#abater-inicio-parcela').value, 10) || null);
+      }
+
+      salvar();
+      renderTabela();
+      atualizarResumoAbater();
+      toast('Abatimento excluído');
+    } else if (acao === 'editar-abat') {
+      $('#abater-edit-id').value = abat.id;
+      $('#abater-titulo').textContent = 'Alterar Abatimento';
+      $('#abater-desc').value = abat.descricao || '';
+      $('#abater-valor').value = formatarInputValor(abat.valorPorParcela);
+      $('#abater-vezes').value = String(abat.vezes);
+      $('#btn-confirmar-abater').textContent = 'Salvar Alteração do Abatimento';
+      $('#btn-cancelar-edicao-abater').style.display = 'block';
+      atualizarSelectParcelasAbater(abat.aPartirDaParcela);
+      $('#abater-valor').focus();
+    }
+  });
+
+  $('#btn-cancelar-edicao-abater').addEventListener('click', () => {
+    resetarFormAbatimento(false);
+    atualizarResumoAbater();
+  });
 
   $('#btn-confirmar-abater').addEventListener('click', () => {
     const id = $('#abater-compra-select').value;
@@ -1156,8 +1375,18 @@
       return;
     }
 
+    const editAbId = $('#abater-edit-id').value || null;
+    const descAbat = $('#abater-desc').value.trim();
+    const inicioParcela = parseInt($('#abater-inicio-parcela').value, 10) || (compra.parcelasPagas + 1);
     const valorAbatimento = parseValor($('#abater-valor').value);
     const vezes = parseInt($('#abater-vezes').value, 10);
+
+    if (inicioParcela <= compra.parcelasPagas || inicioParcela > compra.totalParcelas) {
+      toast('Selecione uma parcela futura válida para iniciar o abatimento.');
+      return;
+    }
+
+    const maxVezesDisponiveis = compra.totalParcelas - inicioParcela + 1;
 
     if (!Number.isFinite(valorAbatimento) || valorAbatimento <= 0) {
       toast('Informe um valor de abatimento maior que zero.');
@@ -1169,15 +1398,14 @@
       return;
     }
 
-    if (vezes > restantes) {
-      toast(`O número de vezes não pode exceder as ${restantes} parcelas restantes.`);
+    if (vezes > maxVezesDisponiveis) {
+      toast(`O número de vezes não pode exceder ${maxVezesDisponiveis} a partir da parcela #${inicioParcela}.`);
       return;
     }
 
-    const inicioParcela = compra.parcelasPagas + 1;
     let menorParcelaNoIntervalo = Infinity;
     for (let idx = inicioParcela; idx < inicioParcela + vezes; idx++) {
-      const vAtual = obterValorParcelaEfetivo(compra, idx);
+      const vAtual = obterValorParcelaEfetivo(compra, idx, editAbId);
       if (vAtual < menorParcelaNoIntervalo) menorParcelaNoIntervalo = vAtual;
     }
 
@@ -1190,22 +1418,39 @@
       compra.abatimentos = [];
     }
 
-    compra.abatimentos.push({
-      id: uid('ab'),
-      aPartirDaParcela: inicioParcela,
-      vezes,
-      valorPorParcela: valorAbatimento
-    });
+    if (editAbId) {
+      const alvo = compra.abatimentos.find(a => a.id === editAbId);
+      if (alvo) {
+        alvo.descricao = descAbat;
+        alvo.aPartirDaParcela = inicioParcela;
+        alvo.vezes = vezes;
+        alvo.valorPorParcela = valorAbatimento;
+      }
+    } else {
+      compra.abatimentos.push({
+        id: uid('ab'),
+        descricao: descAbat,
+        aPartirDaParcela: inicioParcela,
+        vezes,
+        valorPorParcela: valorAbatimento
+      });
+    }
 
-    compra.valorTotal = round2(Math.max(0, compra.valorTotal - round2(valorAbatimento * vezes)));
+    const totalAbatido = calcularTotalAbatimentos(compra);
+    const baseTotal = round2(compra.valorParcela * compra.totalParcelas);
+    compra.valorTotal = round2(Math.max(0, baseTotal - totalAbatido));
 
     salvar();
-    modalAbater.classList.remove('aberto');
+    resetarFormAbatimento(false);
+    atualizarResumoAbater();
     renderTabela();
-    toast(`Abatimento de ${fmtBRL.format(valorAbatimento)} em ${vezes}x aplicado!`);
+    toast(editAbId ? 'Abatimento alterado com sucesso!' : `Abatimento de ${fmtBRL.format(valorAbatimento)} em ${vezes}x aplicado!`);
   });
 
-  $('#btn-cancelar-abater').addEventListener('click', () => modalAbater.classList.remove('aberto'));
+  $('#btn-cancelar-abater').addEventListener('click', () => {
+    resetarFormAbatimento(false);
+    modalAbater.classList.remove('aberto');
+  });
 
   function renderListaCompras() {
     const lista = $('#lista-compras');
